@@ -1,0 +1,9 @@
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.nav{padding-bottom:env(safe-area-inset-bottom)}
+.pfoot{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.fab{bottom:calc(76px + env(safe-area-inset-bottom))}
+.toast{bottom:calc(92px + env(safe-area-inset-bottom))}
+.splash{padding-bottom:calc(34px + env(safe-area-inset-bottom))}
+.rbar,.pvbar{padding-top:max(6px,env(safe-area-inset-top))}
+.ajout{position:fixed;z-index:70;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));padding:14px 44px 14px 16px;border-radius:16px;background:#2c1f12;border:1px solid rgba(224,164,88,.55);color:#f3e9dc;font:15px/1.45 Inter,sans-serif;box-shadow:0 12px 34px rgba(0,0,0,.6)}
+.ajout b{color:#e0a458}.ajout button{position:absolute;top:8px;right:8px;width:32px;height:32px;border:0;border-radius:50%;background:transparent;color:#f3e9dc;font-size:20px}
