@@ -1,5 +1,5 @@
 // Garde l'application sur le téléphone pour l'ouvrir sans Internet. La bibliothèque elle-même vient de Supabase.
-const CACHE = 'library-bodard-dfdefd7a3d';
+const CACHE = 'library-bodard-ec6b831186';
 const FILES = [
   './app.css',
   './app.js',

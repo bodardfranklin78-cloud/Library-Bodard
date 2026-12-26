@@ -4,7 +4,7 @@
    Les textes et les réglages sont lus en ligne (Supabase), gardés sur le téléphone pour la lecture hors connexion,
    et modifiés depuis l'espace auteur, protégé par un code vérifié par le serveur. */
 const APP_NAME = 'Library Bodard';
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const SB_URL = 'https://iyoxvhepzwwjbxdxmtzy.supabase.co';
 const SB_KEY = 'sb_publishable_Y-0d6wbMI04IA12Atbn5cQ_Bm4uETXh';
 const PUB = SB_URL + '/storage/v1/object/public/fichiers/';
@@ -635,6 +635,7 @@ function editorPage() {
     '<label class="fld"><span>Cadrage de l’image (haut ↔ bas)</span><input type="range" id="f-y" min="0" max="100" step="1"></label>' +
     '<label class="fld"><span>Cadrage de l’image (gauche ↔ droite)</span><input type="range" id="f-x" min="0" max="100" step="1"></label>' +
     '<div class="fld"><span>Ambiance de l’image</span><div class="seg" id="segf">' + segF + '</div></div>' +
+    (isText ? '<div class="fld"><span>Texte déjà prêt en PDF ? (facultatif)</span><label class="filebtn">' + ICON.file + '<span>Importer un PDF</span><input type="file" id="f-import" accept="application/pdf,.pdf"></label><p class="hint">Le titre, le texte et la signature se remplissent tout seuls. Vérifie-les avant d’enregistrer.</p></div>' : '') +
     '<label class="fld"><span>Titre</span><input type="text" id="f-title" maxlength="120" autocomplete="off"></label>' +
     '<label class="fld"><span>Titre écrit sur la couverture (facultatif)</span><input type="text" id="f-ctitle" maxlength="120" autocomplete="off" placeholder="Vide : le titre ci-dessus"></label>' +
     (isText ?
@@ -681,11 +682,85 @@ function edFile(e) {
     if (d.coverURL) URL.revokeObjectURL(d.coverURL);
     d.files.cover = file; d.coverURL = URL.createObjectURL(file);
     edPreview();
+  } else if (e.target.id === 'f-import') {
+    importPdf(file); e.target.value = '';
   } else if (e.target.id === 'f-pdf') {
     if (file.type && file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return toast('Choisis un fichier PDF.');
     if (file.size > MAXFILE) return toast('Ce PDF dépasse 50 Mo, il est trop lourd pour être envoyé.', 5200);
     d.files.pdf = file; pdfName();
   }
+}
+/* Importer un texte depuis un PDF : on lit les lignes, on retrouve les paragraphes, le titre et la signature. */
+async function pdfToText(file) {
+  await loadPdfJs();
+  const doc = await window.pdfjsLib.getDocument({data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, standardFontDataUrl: PDFLIB + 'standard_fonts/'}).promise;
+  const lines = [];
+  for (let n = 1; n <= Math.min(doc.numPages, 60); n++) {
+    const page = await doc.getPage(n);
+    const tc = await page.getTextContent();
+    let cur = null;
+    for (const it of tc.items) {
+      if (typeof it.str !== 'string') continue;
+      const y = Math.round(it.transform[5]), h = Math.abs(it.transform[3]) || 10;
+      if (!cur || Math.abs(cur.y - y) > h * 0.5) { if (cur) lines.push(cur); cur = {y, h, t: '', page: n}; }
+      cur.t += it.str;
+      if (it.hasEOL) { lines.push(cur); cur = null; }
+    }
+    if (cur) lines.push(cur);
+  }
+  doc.destroy();
+  const L = lines.map(l => Object.assign(l, {t: l.t.replace(/\s+/g, ' ').trim()})).filter(l => l.t);
+  if (!L.length) return null;
+  const gaps = [];
+  for (let i = 1; i < L.length; i++) if (L[i].page === L[i - 1].page) gaps.push(L[i - 1].y - L[i].y);
+  const sorted = gaps.filter(g => g > 0).sort((a, b) => a - b);
+  const normal = sorted.length ? sorted[Math.floor(sorted.length * 0.3)] : 14;
+  const maxLen = Math.max(...L.map(l => l.t.length));
+  const paras = []; let p = [];
+  L.forEach((l, i) => {
+    const gap = i ? (l.page === L[i - 1].page ? L[i - 1].y - l.y : normal * 2) : 0;
+    if (i && gap > normal * 1.45) { paras.push(p); p = []; }
+    p.push(l.t);
+  });
+  if (p.length) paras.push(p);
+  const join = ls => ls.reduce((acc, t, i) => {
+    if (!i) return t;
+    const prev = ls[i - 1];
+    if (/[-‐]$/.test(prev) && /^[a-zà-ÿ]/.test(t)) return acc.replace(/[-‐]$/, '') + t;
+    const wrapped = prev.length > maxLen * 0.8 && !/[.!?…:»"]$/.test(prev);
+    return acc + (wrapped ? ' ' : '\n') + t;
+  }, '');
+  let blocks = paras.map(join).filter(Boolean);
+  let title = '', sig = '';
+  if (blocks.length > 1 && blocks[0].length <= 120 && !blocks[0].includes('\n')) title = blocks.shift();
+  else if (blocks.length && blocks[0].split('\n')[0].length <= 90) { const f = blocks[0].split('\n'); title = f.shift(); blocks[0] = f.join('\n'); blocks = blocks.filter(Boolean); }
+  if (blocks.length) {
+    const last = blocks[blocks.length - 1].split('\n'), tail = last[last.length - 1];
+    if (tail.length <= 60 && /bodard|chocho|franklin/i.test(tail)) { sig = tail.replace(/^\s*(by|par)\s+/i, '').replace(/\(\s*/g, '(').replace(/\s*\)/g, ')').trim(); last.pop(); blocks[blocks.length - 1] = last.join('\n'); blocks = blocks.filter(Boolean); }
+  }
+  title = title.replace(/[.\s]+$/, '');
+  if (title && title === title.toUpperCase() && /[A-ZÀ-Ý]/.test(title)) title = title.charAt(0) + title.slice(1).toLowerCase();
+  return {title, body: blocks.join('\n\n'), sig};
+}
+async function importPdf(file) {
+  const d = S.draft; if (!d) return;
+  if (file.type && file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return toast('Choisis un fichier PDF.');
+  busy('Lecture du PDF…');
+  let r = null;
+  try { r = await pdfToText(file); } catch (e) { r = null; }
+  unbusy();
+  if (!r || !r.body.trim()) return toast('Je n’ai pas trouvé de texte dans ce PDF. C’est peut-être une photo ou un scan.', 5600);
+  const apply = () => {
+    if (r.title) d.title = r.title;
+    d.body = r.body;
+    if (r.sig) d.signature = r.sig;
+    const set = (id, v) => { const el = $(id); if (el) el.value = v; };
+    set('f-title', d.title); set('f-body', d.body); set('f-sig', d.signature);
+    edPreview(); keepDraft();
+    toast('Texte importé. Vérifie le titre et les paragraphes avant d’enregistrer.', 5200);
+  };
+  if (d.body.trim()) dialog('Remplacer le texte ?', 'Le texte déjà écrit ici sera remplacé par celui du PDF.', [{label: 'Remplacer', fn: apply}, {label: 'Annuler', cls: 'ghost'}]);
+  else apply();
 }
 function wrapSel(m) {
   const t = $('f-body'); if (!t) return;
